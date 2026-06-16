@@ -171,14 +171,35 @@ const LayoutManager = (() => {
         const targetCount = parseInt(newCount);
         const newChildren = JSON.parse(JSON.stringify(block.data.children || []));
 
+        newChildren.forEach(function(col) {
+            if (col.widthPercent === undefined || col.widthPercent === null) {
+                col.widthPercent = parseFloat((100 / (block.data.columns || newChildren.length || 2)).toFixed(2));
+            }
+        });
+
         while (newChildren.length < targetCount) {
+            var totalExisting = newChildren.reduce(function(sum, c) { return sum + (c.widthPercent || 0); }, 0);
+            var remaining = Math.max(0, 100 - totalExisting);
+            var newColsNeeded = targetCount - newChildren.length;
+            var eachNew = parseFloat((remaining / newColsNeeded).toFixed(2));
             newChildren.push({
                 id: 'col_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-                blocks: []
+                blocks: [],
+                widthPercent: eachNew
             });
         }
         while (newChildren.length > targetCount) {
             newChildren.pop();
+        }
+
+        var totalWidth = newChildren.reduce(function(sum, c) { return sum + (c.widthPercent || 0); }, 0);
+        if (Math.abs(totalWidth - 100) > 0.01) {
+            var scale = 100 / totalWidth;
+            newChildren.forEach(function(col) {
+                col.widthPercent = parseFloat((col.widthPercent * scale).toFixed(2));
+            });
+            var remainder = parseFloat((100 - newChildren.reduce(function(sum, c) { return sum + c.widthPercent; }, 0)).toFixed(2));
+            newChildren[0].widthPercent = parseFloat((newChildren[0].widthPercent + remainder).toFixed(2));
         }
 
         updateBlock(blockId, { columns: targetCount, children: newChildren });
@@ -242,6 +263,20 @@ const LayoutManager = (() => {
         }
     }
 
+    function updateColumnWidths(blockId, widthsMap) {
+        const block = mainList.getBlockById(blockId);
+        if (!block || block.type !== 'columns') return;
+
+        const newChildren = block.data.children.map(function(col) {
+            if (widthsMap[col.id] !== undefined) {
+                return { ...col, widthPercent: widthsMap[col.id] };
+            }
+            return { ...col };
+        });
+
+        updateBlock(blockId, { children: newChildren });
+    }
+
     function selectAnyBlock(blockId) {
         const info = findBlockByIdRecursive(blockId);
         if (!info) {
@@ -274,6 +309,7 @@ const LayoutManager = (() => {
         duplicateColumnBlock,
         getColumnBlockIndex,
         handleColumnCountChange,
+        updateColumnWidths,
         findBlockByIdRecursive,
         updateAnyBlock,
         deleteAnyBlock,

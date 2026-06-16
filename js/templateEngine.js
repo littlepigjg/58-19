@@ -103,12 +103,16 @@ const TemplateEngine = (() => {
     function renderColumns(block) {
         var d = block.data;
         var columns = d.columns || 2;
-        var widthPct = Math.floor(100 / columns);
+        var defaultWidth = parseFloat((100 / columns).toFixed(2));
         var style = paddingStyle(d);
         var columnsHtml = '';
 
         for (var i = 0; i < columns; i++) {
             var col = d.children[i];
+            var widthPct = (col && col.widthPercent !== undefined && col.widthPercent !== null)
+                ? col.widthPercent
+                : defaultWidth;
+            widthPct = parseFloat(parseFloat(widthPct).toFixed(2));
             var innerContent = '';
             if (col && col.blocks && col.blocks.length > 0) {
                 innerContent = col.blocks.map(function(b) { return renderBlock(b); }).join('\n');
@@ -241,6 +245,7 @@ const TemplateEngine = (() => {
             }
             case 'columns': {
                 var cols = d.columns || 2;
+                var defaultW = parseFloat((100 / cols).toFixed(2));
                 var colsHtml = '';
                 for (var i = 0; i < cols; i++) {
                     var child = d.children[i];
@@ -250,7 +255,10 @@ const TemplateEngine = (() => {
                     } else {
                         inner = '<p style="color:#9ca3af;text-align:center;">空栏</p>';
                     }
-                    colsHtml += '<div class="mj-column" data-col-index="' + i + '">' + inner + '</div>';
+                    var colW = (child && child.widthPercent !== undefined && child.widthPercent !== null)
+                        ? child.widthPercent
+                        : defaultW;
+                    colsHtml += '<div class="mj-column" data-col-index="' + i + '" style="width:' + colW + '%;flex:none;">' + inner + '</div>';
                 }
                 return '<div class="mj-column-wrapper">' + colsHtml + '</div>';
             }

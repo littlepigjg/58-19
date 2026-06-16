@@ -229,10 +229,13 @@ const ComponentLibrary = (() => {
 
         if (type === 'columns') {
             defaults.children = [];
-            for (let i = 0; i < defaults.columns; i++) {
+            var colCount = defaults.columns || 2;
+            var eachWidth = parseFloat((100 / colCount).toFixed(2));
+            for (let i = 0; i < colCount; i++) {
                 defaults.children.push({
                     id: 'col_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-                    blocks: []
+                    blocks: [],
+                    widthPercent: eachWidth
                 });
             }
         }

@@ -1,3 +1,130 @@
+const ColumnResize = (() => {
+
+    var MIN_PERCENT = 10;
+    var MAX_PERCENT = 80;
+    var DIVIDER_WIDTH = 8;
+
+    var isDragging = false;
+    var startX = 0;
+    var wrapperWidth = 0;
+    var leftColId = null;
+    var rightColId = null;
+    var leftInitPercent = 0;
+    var rightInitPercent = 0;
+    var leftColEl = null;
+    var rightColEl = null;
+    var blockId = null;
+
+    function init() {
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+    }
+
+    function startDrag(e, dividerEl) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        isDragging = true;
+        startX = e.clientX;
+        blockId = dividerEl.dataset.blockId;
+        leftColId = dividerEl.dataset.leftColId;
+        rightColId = dividerEl.dataset.rightColId;
+
+        var wrapper = dividerEl.closest('.mj-column-wrapper');
+        var dividersInWrapper = wrapper.querySelectorAll('.column-resize-divider');
+        var totalDividerWidth = dividersInWrapper.length * DIVIDER_WIDTH;
+        wrapperWidth = wrapper.getBoundingClientRect().width - totalDividerWidth;
+
+        leftColEl = wrapper.querySelector('.mj-column[data-col-id="' + leftColId + '"]');
+        rightColEl = wrapper.querySelector('.mj-column[data-col-id="' + rightColId + '"]');
+
+        leftInitPercent = parseFloat(leftColEl.style.width) || 50;
+        rightInitPercent = parseFloat(rightColEl.style.width) || 50;
+
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        wrapper.classList.add('resizing');
+    }
+
+    function onMouseMove(e) {
+        if (!isDragging) return;
+        e.preventDefault();
+
+        var deltaX = e.clientX - startX;
+        var deltaPercent = (deltaX / wrapperWidth) * 100;
+
+        var newLeft = leftInitPercent + deltaPercent;
+        var newRight = rightInitPercent - deltaPercent;
+
+        if (newLeft < MIN_PERCENT) {
+            newLeft = MIN_PERCENT;
+            newRight = leftInitPercent + rightInitPercent - MIN_PERCENT;
+        }
+        if (newRight < MIN_PERCENT) {
+            newRight = MIN_PERCENT;
+            newLeft = leftInitPercent + rightInitPercent - MIN_PERCENT;
+        }
+        if (newLeft > MAX_PERCENT) {
+            newLeft = MAX_PERCENT;
+            newRight = leftInitPercent + rightInitPercent - MAX_PERCENT;
+        }
+        if (newRight > MAX_PERCENT) {
+            newRight = MAX_PERCENT;
+            newLeft = leftInitPercent + rightInitPercent - MAX_PERCENT;
+        }
+
+        newLeft = parseFloat(newLeft.toFixed(2));
+        newRight = parseFloat(newRight.toFixed(2));
+
+        leftColEl.style.width = newLeft + '%';
+        leftColEl.style.flex = 'none';
+        rightColEl.style.width = newRight + '%';
+        rightColEl.style.flex = 'none';
+    }
+
+    function onMouseUp(e) {
+        if (!isDragging) return;
+
+        isDragging = false;
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+
+        var wrapper = leftColEl ? leftColEl.closest('.mj-column-wrapper') : null;
+        if (wrapper) wrapper.classList.remove('resizing');
+
+        var newLeft = parseFloat(parseFloat(leftColEl.style.width).toFixed(2));
+        var newRight = parseFloat(parseFloat(rightColEl.style.width).toFixed(2));
+
+        var currentBlockId = blockId;
+        var currentLeftColId = leftColId;
+        var currentRightColId = rightColId;
+
+        leftColEl = null;
+        rightColEl = null;
+        blockId = null;
+        leftColId = null;
+        rightColId = null;
+
+        var block = LayoutManager.getState().blocks.find(function(b) { return b.id === currentBlockId; });
+        if (!block || block.type !== 'columns') return;
+
+        var widthsMap = {};
+        block.data.children.forEach(function(col) {
+            if (col.id === currentLeftColId) {
+                widthsMap[col.id] = newLeft;
+            } else if (col.id === currentRightColId) {
+                widthsMap[col.id] = newRight;
+            } else {
+                widthsMap[col.id] = col.widthPercent;
+            }
+        });
+
+        LayoutManager.updateColumnWidths(currentBlockId, widthsMap);
+    }
+
+    return { init: init, startDrag: startDrag };
+})();
+
 const App = (() => {
 
     let draggingType = null;
@@ -57,6 +184,8 @@ const App = (() => {
         });
 
         PreviewRenderer.init('#preview-iframe', '#preview-container');
+
+        ColumnResize.init();
 
         renderComponentList();
         bindGlobalEvents();
@@ -241,7 +370,7 @@ const App = (() => {
         var d = block.data;
         var cols = d.columns || 2;
         var state = LayoutManager.getState();
-        var colsHtml = '';
+        var elementsHtml = '';
 
         for (var i = 0; i < cols; i++) {
             var col = d.children[i];
@@ -249,6 +378,9 @@ const App = (() => {
 
             var isColSelected = state.selectedId && state.selectedColId === col.id;
             var colClass = 'mj-column' + (isColSelected ? ' column-selected' : '');
+            var colWidth = col.widthPercent !== undefined && col.widthPercent !== null
+                ? col.widthPercent
+                : parseFloat((100 / cols).toFixed(2));
             var colContent = '';
 
             if (col.blocks && col.blocks.length > 0) {
@@ -262,15 +394,20 @@ const App = (() => {
                 colContent = '<div class="column-empty-hint"><p>👈 拖拽组件到这里</p></div>';
             }
 
-            colsHtml += '<div class="' + colClass + '" data-col-id="' + col.id + '" data-parent-block-id="' + block.id + '" data-col-index="' + i + '">' +
-                '<div class="column-header">第' + (i + 1) + '栏</div>' +
+            if (i > 0) {
+                var prevCol = d.children[i - 1];
+                elementsHtml += '<div class="column-resize-divider" data-block-id="' + block.id + '" data-left-col-id="' + prevCol.id + '" data-right-col-id="' + col.id + '"></div>';
+            }
+
+            elementsHtml += '<div class="' + colClass + '" data-col-id="' + col.id + '" data-parent-block-id="' + block.id + '" data-col-index="' + i + '" style="width:' + colWidth + '%;flex:none;">' +
+                '<div class="column-header">第' + (i + 1) + '栏 <span class="column-width-label">' + colWidth + '%</span></div>' +
                 '<div class="column-content" data-col-id="' + col.id + '" data-parent-block-id="' + block.id + '">' +
                     colContent +
                 '</div>' +
             '</div>';
         }
 
-        return '<div class="block-content"><div class="mj-column-wrapper">' + colsHtml + '</div></div>';
+        return '<div class="block-content"><div class="mj-column-wrapper">' + elementsHtml + '</div></div>';
     }
 
     function renderChildBlockWrapper(block, index, parentBlockId, colId, isSelected) {
@@ -377,6 +514,7 @@ const App = (() => {
 
         bindColumnEvents(canvas);
         bindChildBlockEvents(canvas);
+        bindDividerEvents(canvas);
     }
 
     function bindColumnEvents(canvas) {
@@ -438,6 +576,14 @@ const App = (() => {
                     clearDragState();
                 });
             }
+        });
+    }
+
+    function bindDividerEvents(canvas) {
+        canvas.querySelectorAll('.column-resize-divider').forEach(function(divider) {
+            divider.addEventListener('mousedown', function(e) {
+                ColumnResize.startDrag(e, divider);
+            });
         });
     }
 
@@ -631,12 +777,17 @@ const App = (() => {
 
         const blockCount = colInfo.blocks ? colInfo.blocks.length : 0;
         const colIndex = parentBlock.data.children.findIndex(c => c.id === colId);
+        const widthPct = colInfo.widthPercent !== undefined && colInfo.widthPercent !== null
+            ? colInfo.widthPercent
+            : parseFloat((100 / (parentBlock.data.columns || 2)).toFixed(2));
 
         return '<h4 style="margin-bottom:8px;color:#374151;">📊 第' + (colIndex + 1) + '栏</h4>' +
             '<div style="font-size:13px;color:#6b7280;line-height:1.6;">' +
                 '<p><strong>栏内组件数：</strong>' + blockCount + ' 个</p>' +
+                '<p><strong>宽度占比：</strong>' + widthPct + '%</p>' +
                 '<p style="margin-top:8px;">从左侧拖拽组件到该栏即可添加。</p>' +
-                '<p style="margin-top:8px;">点击栏内组件可编辑其属性。</p>' +
+                '<p style="margin-top:4px;">拖拽栏间分隔线可调整宽度。</p>' +
+                '<p style="margin-top:4px;">点击栏内组件可编辑其属性。</p>' +
             '</div>';
     }
 
